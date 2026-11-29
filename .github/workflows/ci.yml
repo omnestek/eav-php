@@ -25,12 +25,11 @@ jobs:
         ports:
           - 3306/tcp
         options: >-
-          --health-cmd="mysqladmin ping --silent"
+          --health-cmd="mysql --protocol=TCP --host=127.0.0.1 --user=eav_test --password=eav_test eav_test --execute='SELECT 1'"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
     env:
-      EAV_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=eav_test;charset=utf8mb4
       EAV_TEST_USER: eav_test
       EAV_TEST_PASSWORD: eav_test
     steps:
@@ -43,4 +42,8 @@ jobs:
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
       - run: composer test
-      - run: composer test:integration
+      - run: |
+          composer test:integration
+          php examples/quickstart.php
+        env:
+          EAV_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=eav_test;charset=utf8mb4

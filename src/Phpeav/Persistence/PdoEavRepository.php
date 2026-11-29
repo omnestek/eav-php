@@ -9,6 +9,7 @@ use Omnestek\Phpeav\Dto\EntityDto;
 use Omnestek\Phpeav\Dto\ValueType;
 use OutOfBoundsException;
 use PDO;
+use PDOStatement;
 use Throwable;
 
 final class PdoEavRepository
@@ -43,20 +44,29 @@ final class PdoEavRepository
 
     public function create(EntityDto $entity): void
     {
-        $typeId = $entity->getEntityType();
-        $entityId = $entity->getEntityId();
-        $this->requirePositiveId($typeId);
-        $this->requirePositiveId($entityId);
-        $attributes = $entity->getAttributes();
-        if (!is_array($attributes)) {
-            throw new InvalidArgumentException('Entity attributes must be an array keyed by attribute name.');
-        }
+        [$typeId, $entityId, $attributes] = $this->entityInput($entity);
 
         $this->writeAtomically(function () use ($typeId, $entityId, $attributes): void {
             $insert = $this->connection->prepare('INSERT INTO eav_v1_entities (type_id, id) VALUES (?, ?)');
             $insert->execute([$typeId, $entityId]);
             $this->writeValues($typeId, $entityId, $attributes);
         });
+    }
+
+    public function validate(EntityDto $entity): void
+    {
+        [$typeId, , $attributes] = $this->entityInput($entity);
+        $findEntityType = $this->connection->prepare('SELECT id FROM eav_v1_entity_types WHERE id = ?');
+        $findEntityType->execute([$typeId]);
+        if ($findEntityType->fetchColumn() === false) {
+            throw new InvalidArgumentException('Unknown entity type.');
+        }
+        $findEntityType->closeCursor();
+
+        $findType = $this->attributeTypeQuery();
+        foreach ($attributes as $name => $value) {
+            $this->normalizeAttribute($findType, $typeId, $name, $value);
+        }
     }
 
     public function get(int $typeId, int $entityId): EntityDto
@@ -115,29 +125,54 @@ final class PdoEavRepository
             return;
         }
 
-        $findType = $this->connection->prepare(
-            'SELECT value_type FROM eav_v1_attributes WHERE type_id = ? AND name = ?'
-        );
+        $findType = $this->attributeTypeQuery();
         $write = $this->connection->prepare(
             'INSERT INTO eav_v1_values (type_id, entity_id, attribute_name, value_bytes) VALUES (?, ?, ?, ?) AS incoming
              ON DUPLICATE KEY UPDATE value_bytes = incoming.value_bytes'
         );
         foreach ($attributes as $name => $value) {
-            $this->requireAttributeName($name);
-            $findType->execute([$typeId, $name]);
-            $type = $findType->fetchColumn();
-            $findType->closeCursor();
-            if ($type === false) {
-                throw new InvalidArgumentException('Unknown attribute: ' . $name);
-            }
-
-            $normalized = ValueType::from($type)->normalize($value);
+            $normalized = $this->normalizeAttribute($findType, $typeId, $name, $value);
             $write->bindValue(1, $typeId, PDO::PARAM_INT);
             $write->bindValue(2, $entityId, PDO::PARAM_INT);
             $write->bindValue(3, $name, PDO::PARAM_STR);
             $write->bindValue(4, (string) $normalized, PDO::PARAM_LOB);
             $write->execute();
         }
+    }
+
+    /** @return array{int, int, array} */
+    private function entityInput(EntityDto $entity): array
+    {
+        $typeId = $entity->getEntityType();
+        $entityId = $entity->getEntityId();
+        $this->requirePositiveId($typeId);
+        $this->requirePositiveId($entityId);
+        $attributes = $entity->getAttributes();
+        if (!is_array($attributes)) {
+            throw new InvalidArgumentException('Entity attributes must be an array keyed by attribute name.');
+        }
+
+        return [$typeId, $entityId, $attributes];
+    }
+
+    private function attributeTypeQuery(): PDOStatement
+    {
+        return $this->connection->prepare(
+            'SELECT value_type FROM eav_v1_attributes WHERE type_id = ? AND name = ?'
+        );
+    }
+
+    private function normalizeAttribute(PDOStatement $findType, int $typeId, int|string $name, mixed $value): int|string
+    {
+        $this->requireAttributeName($name);
+        $findType->execute([$typeId, $name]);
+        $type = $findType->fetchColumn();
+        $findType->closeCursor();
+        if ($type === false) {
+            throw new InvalidArgumentException('Unknown attribute: ' . $name);
+        }
+
+        return ValueType::from($type)->normalize($value);
     }
 
     private function requirePositiveId(mixed $id): void
