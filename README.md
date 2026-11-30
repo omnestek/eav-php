@@ -73,3 +73,9 @@ The integration command uses the same database environment variables as the
 example. Run it against a separate disposable database. For the suite only,
 grant its migration account INSERT, UPDATE and DELETE too, so it can arrange
 and clean up test data.
+
+## PostgreSQL and PostGIS pilot
+
+The [2.0 pilot plan](docs/plan-2.0.md) includes a separate PostgreSQL schema,
+typed searches, PostgreSQL integration tests and a reproducible benchmark.
+The example above remains the MySQL installation path.

@@ -18,6 +18,34 @@ PostgreSQL 18 con PostGIS es el candidato principal para 2.0. El modelo debe per
 - Omnestek\Phpeav\Persistence\PostgreSql\Queries recibe un PDO PostgreSQL. findDecimalRange(int $typeId, string $attribute, string $minimum, string $maximum, int $limit = 100): array devuelve IDs de entidad ordenados por valor ascendente y luego ID ascendente, con extremos incluidos. findWithinDistance(int $typeId, string $attribute, float $longitude, float $latitude, float $meters, int $limit = 100): array devuelve IDs ordenados por distancia ascendente y luego ID. Ambas devuelven list<int>, validan alcance y límite de 1 a 1000, y usan parámetros SQL. El rango decimal usa la precisión del paquete y la distancia exige coordenadas y radio finitos.
 - Un solo entorno local aislado ejecuta las pruebas reales. Los agentes responsables del esquema y las consultas trabajan en ramas separadas. El coordinador integra sus resultados y posee el benchmark y la verificación de una cuenta con privilegios restringidos.
 
+## Reproducir el piloto
+
+Usa un PostgreSQL 18 desechable con PostGIS instalado en el servidor, una cuenta de prueba que pueda crear la extensión y roles temporales, y PHP con pdo_pgsql y pdo_mysql. Composer aún requiere pdo_mysql para conservar la ruta de 1.x. En el piloto, instalación y ejecución comparten el esquema public como esquema activo y visible en search_path. PostGIS debe estar instalado en public o en otro esquema confiable que ambas conexiones puedan resolver.
+
+```sh
+composer install
+export EAV_PG_DSN='pgsql:host=127.0.0.1;port=5432;dbname=eav_pilot'
+export EAV_PG_USER=eav_pilot
+export EAV_PG_PASSWORD='replace-test-password'
+composer test:postgresql
+```
+
+Para reproducir la medición configura la conexión de psql a una base desechable y ejecuta estos archivos. El benchmark carga sus datos en una transacción que termina en ROLLBACK.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f database/postgresql/001_initial.sql -f benchmarks/postgresql-pilot.sql
+```
+
+Una ejecución local con PostgreSQL 18.6, PostGIS 3.6.2 y 100.000 entidades dio estos tiempos de servidor:
+
+| Consulta | Con los índices | Con exploración secuencial forzada |
+| --- | ---: | ---: |
+| Rango decimal ordenado | 0,042 ms, 10 filas por B-tree | 8,211 ms, 99.990 filas descartadas |
+| Proximidad a 400 m | 6,365 ms, 11 candidatos por GiST | 64,401 ms, exploración paralela |
+| Leer entidad y dos atributos | 0,067 ms, tres accesos por clave primaria | 13,495 ms, tres exploraciones |
+
+Son mediciones de una sola ejecución y dependen de caché, distribución, selectividad y equipo. Comprueban el acceso por índice en este conjunto de datos. Falta medir concurrencia, costo de escritura y comportamiento con cardinalidades de producción antes de añadir particiones o comprometer objetivos de latencia.
+
 ## Entregas posteriores
 
 | Entrega | Alcance y condición de aceptación |
