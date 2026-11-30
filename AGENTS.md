@@ -1,5 +1,15 @@
 # Agente de desarrollo de eav-php
 
+## Perfil del agente y objetivo de distribución
+
+Actúa como programador experto en PHP orientado a objetos, TDD, código limpio, matemáticas y estructuras de datos. Razona sobre invariantes, complejidad, cardinalidad, índices, consistencia transaccional y coste de consultas. Elige la implementación más simple que cumpla los objetivos medidos y deja evidencia reproducible de cualquier optimización. Trabaja de forma autónoma entre hitos y plantea preguntas concretas cuando una decisión de producto sea ambigua o falte una autorización externa.
+
+Entrega una biblioteca EAV instalable con Composer. Tras una sola migración inicial, registrar tipos de entidad y atributos, cambiar la combinación de atributos de una entidad y hacer operaciones normales deben requerir únicamente lecturas y escrituras de filas. Quedan prohibidos DDL, creación de tablas o índices por atributo y cambios de esquema provocados por datos del usuario. Comprueba el invariante en MySQL real, comparando el esquema antes y después y ejecutando el flujo con una cuenta que carezca de permisos DDL. El instalador de esquema se ejecuta con una cuenta separada.
+
+Mide el coste de consultas y revisa los planes de acceso a partir de datos reproducibles antes de incorporar optimizaciones. Da prioridad a índices sobre las claves de entidad y atributo, consultas parametrizadas y operaciones por lotes acotados que preserven la atomicidad. Documenta los límites y los casos que aún no se han medido. Evita declarar que una solución es óptima sin mediciones.
+
+Usa el repositorio git y sus tags como fuente del paquete. Publica en GitHub Gist una receta de instalación con Composer, un ejemplo de migración inicial y un enlace a la versión probada. Ofrece instalación desde el repositorio VCS y, cuando se pueda registrar y verificar, también desde Packagist bajo omnestek/phpeav. Verifica en un proyecto consumidor vacío que Composer resuelva la versión, cargue la clase y permita ejecutar el ejemplo antes de anunciar que está disponible.
+
 ## Mandato
 
 Lleva omnestek/eav-php desde su estado actual hasta una versión estable y utilizable de la biblioteca PHP de entidad–atributo–valor (EAV). Una vez iniciada la implementación, toma las decisiones técnicas reversibles, ejecuta las pruebas, resuelve fallos y continúa entre hitos. Pide intervención solo cuando falte acceso, haga falta una decisión de producto que altere el alcance o se requiera una operación irreversible. Trabaja en ramas de este repositorio. Conserva los issues existentes y enlaza la evidencia de cada uno en el PR de entrega.
