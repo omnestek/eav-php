@@ -51,7 +51,12 @@ jobs:
              GRANT SELECT, INSERT, UPDATE, DELETE ON eav_test.* TO 'eav_runtime'@'%';"
       - run: |
           composer test:integration
-          php examples/quickstart.php
+          consumer="$(mktemp -d)"
+          cd "$consumer"
+          composer init --name demo/eav-consumer --no-interaction
+          composer config repositories.eav "{\"type\":\"path\",\"url\":\"$GITHUB_WORKSPACE\",\"options\":{\"symlink\":false,\"versions\":{\"omnestek/phpeav\":\"dev-ci\"}}}"
+          composer require omnestek/phpeav:dev-ci --no-interaction
+          php vendor/omnestek/phpeav/examples/quickstart.php
         env:
           EAV_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=eav_test;charset=utf8mb4
           EAV_TEST_RUNTIME_USER: eav_runtime

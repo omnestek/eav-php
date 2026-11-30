@@ -9,7 +9,14 @@ use Omnestek\Phpeav\Persistence\Schema;
 use Omnestek\Phpeav\Services\MetaService;
 use Omnestek\Phpeav\Services\OnticService;
 
-require dirname(__DIR__) . '/vendor/autoload.php';
+$autoload = dirname(__DIR__) . '/vendor/autoload.php';
+if (!is_file($autoload)) {
+    $autoload = dirname(__DIR__, 3) . '/autoload.php';
+}
+if (!is_file($autoload)) {
+    throw new RuntimeException('Install the package with Composer before running the example.');
+}
+require $autoload;
 
 $dsn = getenv('EAV_TEST_DSN');
 if ($dsn === false || !str_starts_with($dsn, 'mysql:')) {
