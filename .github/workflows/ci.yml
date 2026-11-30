@@ -42,8 +42,17 @@ jobs:
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
       - run: composer test
+      - name: Create database account without DDL privileges
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          docker exec "$MYSQL_CONTAINER" mysql -uroot -peav_test_root -e \
+            "CREATE USER 'eav_runtime'@'%' IDENTIFIED BY 'eav_runtime';
+             GRANT SELECT, INSERT, UPDATE, DELETE ON eav_test.* TO 'eav_runtime'@'%';"
       - run: |
           composer test:integration
           php examples/quickstart.php
         env:
           EAV_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=eav_test;charset=utf8mb4
+          EAV_TEST_RUNTIME_USER: eav_runtime
+          EAV_TEST_RUNTIME_PASSWORD: eav_runtime

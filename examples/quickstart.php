@@ -18,7 +18,12 @@ if ($dsn === false || !str_starts_with($dsn, 'mysql:')) {
 
 $connection = new PDO($dsn, getenv('EAV_TEST_USER') ?: '', getenv('EAV_TEST_PASSWORD') ?: '');
 Schema::install($connection);
-$repository = new PdoEavRepository($connection);
+$runtimeUser = getenv('EAV_TEST_RUNTIME_USER');
+if ($runtimeUser === false || $runtimeUser === '') {
+    throw new InvalidArgumentException('Set EAV_TEST_RUNTIME_USER to an account restricted to data operations.');
+}
+$runtimeConnection = new PDO($dsn, $runtimeUser, getenv('EAV_TEST_RUNTIME_PASSWORD') ?: '');
+$repository = new PdoEavRepository($runtimeConnection);
 $metadata = new MetaService($repository);
 $entities = new OnticService($repository);
 $typeId = 2140000000;

@@ -79,6 +79,64 @@ final class PdoEavRepositoryTest extends TestCase
         self::assertSame($values, $this->repository->get($this->typeId, 1)->getAttributes());
     }
 
+    public function testRuntimeAccountCanExtendMetadataWithoutChangingTheSchema(): void
+    {
+        $runtimeUser = getenv('EAV_TEST_RUNTIME_USER');
+        self::assertNotFalse($runtimeUser, 'Configure a MySQL account restricted to data operations.');
+        $runtime = new PDO(
+            (string) getenv('EAV_TEST_DSN'),
+            $runtimeUser,
+            getenv('EAV_TEST_RUNTIME_PASSWORD') ?: '',
+        );
+        foreach ($runtime->query('SHOW GRANTS')->fetchAll(PDO::FETCH_COLUMN) as $grant) {
+            self::assertMatchesRegularExpression(
+                '/^GRANT (?:USAGE|(?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON /',
+                $grant
+            );
+        }
+
+        $schemaBefore = $this->schemaDefinitions();
+        $repository = new PdoEavRepository($runtime);
+        $repository->registerType($this->typeId, 'schema_test_' . $this->typeId);
+        $repository->registerAttribute($this->typeId, 'quantity', ValueType::Integer);
+        $repository->create($this->entity(1, ['quantity' => 3]));
+        $repository->registerAttribute($this->typeId, 'label', ValueType::Varchar);
+        $repository->update($this->typeId, 1, ['label' => 'Nuevo atributo']);
+
+        self::assertSame(['label' => 'Nuevo atributo', 'quantity' => 3], $repository->get($this->typeId, 1)->getAttributes());
+        self::assertSame($schemaBefore, $this->schemaDefinitions());
+    }
+
+    public function testWideWriteBatchesMetadataReadsAndUpserts(): void
+    {
+        $this->registerQuantity();
+        $values = [];
+        for ($index = 0; $index < 40; $index++) {
+            $name = sprintf('item_%02d', $index);
+            $this->repository->registerAttribute($this->typeId, $name, ValueType::Integer);
+            $values[$name] = $index;
+        }
+
+        $reads = $this->statementCount('Com_select');
+        $inserts = $this->statementCount('Com_insert');
+        $this->repository->create($this->entity(1, $values));
+
+        self::assertSame(2, $this->statementCount('Com_select') - $reads);
+        self::assertSame(3, $this->statementCount('Com_insert') - $inserts);
+        self::assertSame($values, $this->repository->get($this->typeId, 1)->getAttributes());
+
+        $changes = array_fill_keys(array_keys($values), 99);
+        $changes['unknown'] = 1;
+        $inserts = $this->statementCount('Com_insert');
+        try {
+            $this->repository->update($this->typeId, 1, $changes);
+            self::fail('An unknown attribute in a later batch must abort the entire update.');
+        } catch (InvalidArgumentException) {
+            self::assertSame(1, $this->statementCount('Com_insert') - $inserts);
+            self::assertSame($values, $this->repository->get($this->typeId, 1)->getAttributes());
+        }
+    }
+
     public function testAttributeCannotReferenceAnUnregisteredType(): void
     {
         $this->expectException(PDOException::class);
@@ -143,6 +201,27 @@ final class PdoEavRepositoryTest extends TestCase
     {
         $this->repository->registerType($this->typeId, 'sample_' . $this->typeId);
         $this->repository->registerAttribute($this->typeId, 'quantity', ValueType::Integer);
+    }
+
+    private function schemaDefinitions(): array
+    {
+        $tables = $this->connection->query("SHOW TABLES LIKE 'eav_v1_%'")->fetchAll(PDO::FETCH_COLUMN);
+        sort($tables);
+        $definitions = [];
+        foreach ($tables as $table) {
+            $quoted = str_replace('`', '``', $table);
+            $definitions[$table] = $this->connection->query("SHOW CREATE TABLE `$quoted`")->fetch(PDO::FETCH_NUM)[1];
+        }
+
+        return $definitions;
+    }
+
+    private function statementCount(string $status): int
+    {
+        $query = $this->connection->prepare('SHOW SESSION STATUS WHERE Variable_name = ?');
+        $query->execute([$status]);
+
+        return (int) $query->fetch(PDO::FETCH_NUM)[1];
     }
 
     private function entity(int $id, array $attributes): EntityDto

@@ -9,11 +9,12 @@ use Omnestek\Phpeav\Dto\EntityDto;
 use Omnestek\Phpeav\Dto\ValueType;
 use OutOfBoundsException;
 use PDO;
-use PDOStatement;
 use Throwable;
 
 final class PdoEavRepository
 {
+    private const ATTRIBUTE_BATCH_SIZE = 32;
+
     public function __construct(private readonly PDO $connection)
     {
         $connection->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -63,9 +64,8 @@ final class PdoEavRepository
         }
         $findEntityType->closeCursor();
 
-        $findType = $this->attributeTypeQuery();
-        foreach ($attributes as $name => $value) {
-            $this->normalizeAttribute($findType, $typeId, $name, $value);
+        foreach (array_chunk($attributes, self::ATTRIBUTE_BATCH_SIZE, true) as $batch) {
+            $this->normalizeBatch($typeId, $batch);
         }
     }
 
@@ -121,21 +121,20 @@ final class PdoEavRepository
 
     private function writeValues(int $typeId, int $entityId, array $attributes): void
     {
-        if ($attributes === []) {
-            return;
-        }
-
-        $findType = $this->attributeTypeQuery();
-        $write = $this->connection->prepare(
-            'INSERT INTO eav_v1_values (type_id, entity_id, attribute_name, value_bytes) VALUES (?, ?, ?, ?) AS incoming
-             ON DUPLICATE KEY UPDATE value_bytes = incoming.value_bytes'
-        );
-        foreach ($attributes as $name => $value) {
-            $normalized = $this->normalizeAttribute($findType, $typeId, $name, $value);
-            $write->bindValue(1, $typeId, PDO::PARAM_INT);
-            $write->bindValue(2, $entityId, PDO::PARAM_INT);
-            $write->bindValue(3, $name, PDO::PARAM_STR);
-            $write->bindValue(4, (string) $normalized, PDO::PARAM_LOB);
+        foreach (array_chunk($attributes, self::ATTRIBUTE_BATCH_SIZE, true) as $batch) {
+            $values = $this->normalizeBatch($typeId, $batch);
+            $placeholders = implode(', ', array_fill(0, count($values), '(?, ?, ?, ?)'));
+            $write = $this->connection->prepare(
+                'INSERT INTO eav_v1_values (type_id, entity_id, attribute_name, value_bytes) VALUES '
+                . $placeholders . ' AS incoming ON DUPLICATE KEY UPDATE value_bytes = incoming.value_bytes'
+            );
+            $parameter = 1;
+            foreach ($values as $name => $value) {
+                $write->bindValue($parameter++, $typeId, PDO::PARAM_INT);
+                $write->bindValue($parameter++, $entityId, PDO::PARAM_INT);
+                $write->bindValue($parameter++, $name, PDO::PARAM_STR);
+                $write->bindValue($parameter++, (string) $value, PDO::PARAM_LOB);
+            }
             $write->execute();
         }
     }
@@ -155,24 +154,30 @@ final class PdoEavRepository
         return [$typeId, $entityId, $attributes];
     }
 
-    private function attributeTypeQuery(): PDOStatement
+    /** @return array<string, int|string> */
+    private function normalizeBatch(int $typeId, array $attributes): array
     {
-        return $this->connection->prepare(
-            'SELECT value_type FROM eav_v1_attributes WHERE type_id = ? AND name = ?'
-        );
-    }
-
-    private function normalizeAttribute(PDOStatement $findType, int $typeId, int|string $name, mixed $value): int|string
-    {
-        $this->requireAttributeName($name);
-        $findType->execute([$typeId, $name]);
-        $type = $findType->fetchColumn();
-        $findType->closeCursor();
-        if ($type === false) {
-            throw new InvalidArgumentException('Unknown attribute: ' . $name);
+        $names = array_keys($attributes);
+        foreach ($names as $name) {
+            $this->requireAttributeName($name);
         }
 
-        return ValueType::from($type)->normalize($value);
+        $placeholders = implode(', ', array_fill(0, count($names), '?'));
+        $findTypes = $this->connection->prepare(
+            'SELECT name, value_type FROM eav_v1_attributes WHERE type_id = ? AND name IN (' . $placeholders . ')'
+        );
+        $findTypes->execute([$typeId, ...$names]);
+        $types = $findTypes->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $values = [];
+        foreach ($attributes as $name => $value) {
+            if (!isset($types[$name])) {
+                throw new InvalidArgumentException('Unknown attribute: ' . $name);
+            }
+            $values[$name] = ValueType::from($types[$name])->normalize($value);
+        }
+
+        return $values;
     }
 
     private function requirePositiveId(mixed $id): void
