@@ -1,0 +1,63 @@
+name: PHP tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: eav_test_root
+          MYSQL_DATABASE: eav_test
+          MYSQL_USER: eav_test
+          MYSQL_PASSWORD: eav_test
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=TCP --host=127.0.0.1 --user=eav_test --password=eav_test eav_test --execute='SELECT 1'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      EAV_TEST_USER: eav_test
+      EAV_TEST_PASSWORD: eav_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql
+          coverage: none
+      - run: composer validate --strict
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer test
+      - name: Create database account without DDL privileges
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          docker exec "$MYSQL_CONTAINER" mysql -uroot -peav_test_root -e \
+            "CREATE USER 'eav_runtime'@'%' IDENTIFIED BY 'eav_runtime';
+             GRANT SELECT, INSERT, UPDATE, DELETE ON eav_test.* TO 'eav_runtime'@'%';"
+      - run: |
+          composer test:integration
+          consumer="$(mktemp -d)"
+          cd "$consumer"
+          composer init --name demo/eav-consumer --no-interaction
+          composer config repositories.eav "{\"type\":\"path\",\"url\":\"$GITHUB_WORKSPACE\",\"options\":{\"symlink\":false,\"versions\":{\"omnestek/phpeav\":\"dev-ci\"}}}"
+          composer require omnestek/phpeav:dev-ci --no-interaction
+          php vendor/omnestek/phpeav/examples/quickstart.php
+        env:
+          EAV_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=eav_test;charset=utf8mb4
+          EAV_TEST_RUNTIME_USER: eav_runtime
+          EAV_TEST_RUNTIME_PASSWORD: eav_runtime
