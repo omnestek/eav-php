@@ -61,3 +61,33 @@ jobs:
           EAV_TEST_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=eav_test;charset=utf8mb4
           EAV_TEST_RUNTIME_USER: eav_runtime
           EAV_TEST_RUNTIME_PASSWORD: eav_runtime
+
+  postgresql-pilot:
+    runs-on: ubuntu-latest
+    services:
+      postgresql:
+        image: postgis/postgis:18-3.7
+        env:
+          POSTGRES_DB: eav_pilot
+          POSTGRES_USER: eav_pilot
+          POSTGRES_PASSWORD: eav_pilot
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U eav_pilot -d eav_pilot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, pdo_pgsql
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer test:postgresql
+        env:
+          EAV_PG_DSN: pgsql:host=127.0.0.1;port=${{ job.services.postgresql.ports[5432] }};dbname=eav_pilot
+          EAV_PG_USER: eav_pilot
+          EAV_PG_PASSWORD: eav_pilot

@@ -23,6 +23,9 @@ Lleva omnestek/eav-php desde su estado actual hasta una versión estable y utili
 
 ## Plan de desarrollo
 
+Para trabajo de PostgreSQL y PostGIS, usa el [plan de 2.0](docs/plan-2.0.md).
+El piloto es aditivo y mantiene la ruta de instalación y las pruebas de MySQL 1.x.
+
 Las [fichas de tareas](docs/tareas-agentes.md) detallan responsables, dependencias, pruebas TDD y criterios de aceptación.
 
 1. **Contratos y base de pruebas (#2, #3, #4).** Parte de development. Inspecciona los usos y caracteriza el comportamiento existente antes de modificarlo. Configura autoload PSR-4 para el namespace actual, PHPUnit y scripts de Composer para pruebas unitarias e integración. Adopta PHP 8.4 como mínimo y verifica PHP 8.4 y 8.5 en CI. Documenta el cambio respecto a PHP 5.5. Define los contratos de metadatos, entidades, valores tipados, errores y límites de transacción antes de repartir cambios.
